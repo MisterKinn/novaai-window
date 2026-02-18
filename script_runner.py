@@ -32,6 +32,22 @@ class ScriptRunner:
     def __init__(self, controller: HwpController) -> None:
         self._controller = controller
 
+    def _is_view_item_line(self, stripped_line: str) -> bool:
+        """
+        Return True if the line looks like a <보기> item starter (ㄱ./ㄴ./ㄷ. ...).
+        Supports insert_text(...) and insert_equation(...), with minor punctuation variants.
+        """
+        m = re.match(
+            r"^\s*insert_(?:text|equation)\(\s*['\"]\s*([^'\"]+)",
+            stripped_line,
+        )
+        if not m:
+            return False
+        head = (m.group(1) or "").strip()
+        if not head:
+            return False
+        return bool(re.match(r"^[ㄱ-ㅎ](?:\s|[.)]|[．。]|,|，)", head))
+
     def _looks_like_hwpeq_text(self, text: str) -> bool:
         s = (text or "").strip()
         if not s:
@@ -426,7 +442,6 @@ class ScriptRunner:
         saw_outside = False
         saw_after_box = False
         fp_re = re.compile(r"^\s*focus_placeholder\(\s*(['\"])(.*?)\1\s*\)\s*$")
-        box_item_re = re.compile(r"^\s*insert_text\(\s*['\"]\s*[ㄱㄴㄷ]\.")
         content_re = re.compile(
             r"^\s*(insert_text|insert_equation|set_bold|set_underline|insert_underline|set_align_justify_next_line|set_align_right_next_line)\("
         )
@@ -486,7 +501,7 @@ class ScriptRunner:
                     and not saw_after_box
                     and (
                         stripped == "set_align_justify_next_line()"
-                        or box_item_re.match(stripped)
+                        or self._is_view_item_line(stripped)
                         or box_start_re.match(stripped)
                     )
                 ):
@@ -497,7 +512,7 @@ class ScriptRunner:
                     not seen_inside
                     and saw_template
                     and saw_outside
-                    and box_item_re.match(stripped)
+                    and self._is_view_item_line(stripped)
                 ):
                     if out and out[-1].strip() == "set_align_justify_next_line()":
                         out.pop()
@@ -600,10 +615,9 @@ class ScriptRunner:
         if header_idx < 0:
             return lines
 
-        box_item_re = re.compile(r"^\s*insert_text\(\s*['\"]\s*[ㄱㄴㄷ]\.")
         first_box_idx = -1
         for i, line in enumerate(lines):
-            if box_item_re.match(line.strip()):
+            if self._is_view_item_line(line.strip()):
                 first_box_idx = i
                 break
         if first_box_idx < 0 or header_idx >= first_box_idx:
@@ -636,7 +650,7 @@ class ScriptRunner:
         # Find box start again in updated list.
         first_box_idx2 = -1
         for i, line in enumerate(out):
-            if box_item_re.match(line.strip()):
+            if self._is_view_item_line(line.strip()):
                 first_box_idx2 = i
                 break
         if first_box_idx2 < 0:
@@ -691,10 +705,9 @@ class ScriptRunner:
             return lines
 
         # Find first 보기 item (ㄱ./ㄴ./ㄷ.) inside the ### block
-        box_item_re = re.compile(r"^\s*insert_text\(\s*['\"]\s*[ㄱㄴㄷ]\.")
         first_bogi_idx = -1
         for i in range(hash_idx + 1, exit_idx):
-            if box_item_re.match(lines[i].strip()):
+            if self._is_view_item_line(lines[i].strip()):
                 first_bogi_idx = i
                 break
 
@@ -995,7 +1008,6 @@ class ScriptRunner:
         if not has_header:
             return lines
 
-        box_item_re = re.compile(r"^\s*insert_text\(\s*['\"]\s*[ㄱㄴㄷ]\.")
         choice_re = re.compile(r"^\s*insert_(?:text|equation)\(\s*['\"].*①")
 
         def _analyze(cur: List[str]) -> tuple[int, int, int, int]:
@@ -1005,7 +1017,7 @@ class ScriptRunner:
             amp_pos = -1
             for idx, row in enumerate(cur):
                 stripped = row.strip()
-                if first_box < 0 and box_item_re.match(stripped):
+                if first_box < 0 and self._is_view_item_line(stripped):
                     first_box = idx
                 if first_choice < 0 and choice_re.match(stripped):
                     first_choice = idx
